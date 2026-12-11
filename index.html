@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Acid–base particle box</title>
+<meta name="claude:search" content="A live particle simulation of acid–base chemistry in water: acids, bases and polyprotic acids bounce around a box and trade protons when they collide, with water making H3O+ and OH-. You add particles with plus and minus buttons, set pKa and pKb values, and watch a pH trace and a titration curve build up, including an auto-titrate mode. It looks like a lab bench readout: a square box of coloured dots beside two charts.">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#000);--ink:light-dark(#000,#fff);--mute:light-dark(#000,#fff);--line:light-dark(#000,#fff);--panel:light-dark(#fff,#000);--box:light-dark(#fff,#000);--acc:#ff1a00}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0;border-radius:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.4 ui-monospace,Menlo,Consolas,"Courier New",monospace;overflow-x:clip}
+h1{font-size:clamp(32px,6vw,72px);line-height:.95;font-weight:900;margin:0;letter-spacing:-.04em}
+button,input{font:inherit;font-size:16px;color:inherit;font-weight:700}
+button{min-height:44px;padding:0 14px;border:3px solid var(--ink);background:var(--bg);cursor:pointer}
+button:hover{background:var(--ink);color:var(--bg)}
+button:focus-visible,input:focus-visible{outline:4px solid var(--acc);outline-offset:0}
+input{min-height:44px;padding:0 8px;border:3px solid var(--ink);background:var(--bg);width:100%}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{border-bottom:6px solid var(--ink);padding:16px max(2vw,12px)}
+header p{margin:10px 0 0;max-width:80ch}
+main{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);border-bottom:6px solid var(--ink)}
+@media(max-width:820px){main{grid-template-columns:minmax(0,1fr)}#side{border-left:0!important;border-top:6px solid var(--ink)}}
+#boxwrap{padding:max(2vw,12px)}
+#box{display:block;width:100%;aspect-ratio:1;background:var(--box);border:6px solid var(--ink)}
+#key{display:flex;flex-wrap:wrap;gap:2px 16px;margin-top:10px;font-size:14px}
+#key span{display:inline-flex;align-items:center;gap:6px}
+#key i{width:14px;height:14px;display:inline-block;border:2px solid var(--ink)}
+#side{border-left:6px solid var(--ink);display:grid;align-content:start}
+#read{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-bottom:6px solid var(--ink)}
+#read div{padding:8px 12px;border-right:3px solid var(--ink);border-bottom:3px solid var(--ink)}
+#read div:nth-child(3n){border-right:0}#read div:nth-child(n+4){border-bottom:0}
+#read b{display:block;font-size:26px;line-height:1.1;font-variant-numeric:tabular-nums}
+#read small{font-size:13px}
+figure{margin:0;padding:10px max(2vw,12px);border-bottom:6px solid var(--ink)}
+figure:last-child{border-bottom:0}
+figcaption{font-weight:900;margin-bottom:4px;font-size:18px}
+.chart{display:block;width:100%;height:210px}
+</style>
+<header>
+  <h1>Acid–base particle box</h1>
+  <p>Acids, bases and polyprotics bounce around and hand protons across when they collide, with water making its own H₃O⁺ and OH⁻. Every reaction uses one rule: P = P<sub>max</sub>·K/(1+K).</p>
+</header>
+<main>
+  <section id="boxwrap">
+    <canvas id="box" aria-label="Particle box"></canvas>
+    <div id="key">
+      <span><i style="background:red"></i>HA</span><span><i style="background:lightcoral"></i>A⁻</span>
+      <span><i style="background:blue"></i>B</span><span><i style="background:lightskyblue"></i>BH⁺</span>
+      <span><i style="background:orange"></i>polyprotic, lighter per proton lost</span><span><i style="background:grey"></i>all protons gone</span>
+      <span><i style="background:purple"></i>H₃O⁺</span><span><i style="background:green"></i>OH⁻</span>
+    </div>
+  </section>
+  <section id="side">
+    <div id="read">
+      <div><small>pH now</small><b id="r-ph">–</b></div>
+      <div><small>time</small><b id="r-t">0</b></div>
+      <div><small>particles</small><b id="r-n">0</b></div>
+      <div><small>[acid]</small><b id="r-a">0 M</b></div>
+      <div><small>[base]</small><b id="r-b">0 M</b></div>
+      <div><small>[poly]</small><b id="r-p">0 M</b></div>
+    </div>
+    <figure><figcaption>pH over time</figcaption><canvas id="phc" class="chart"></canvas></figure>
+    <figure><figcaption>Titration curve</figcaption><canvas id="titc" class="chart"></canvas></figure>
+  </section>
+</main>
+
+<style>
+#controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))}
+fieldset{border:0;border-right:3px solid var(--ink);border-bottom:3px solid var(--ink);padding:12px max(2vw,12px) 16px;margin:0}
+legend{font-weight:900;font-size:22px;padding:0;margin-bottom:4px}
+.row{display:grid;grid-template-columns:5.5em 44px minmax(0,1fr) 44px;gap:0;align-items:center;margin-top:8px}
+.row input{border-left:0;border-right:0}
+.row button{padding:0;font-size:22px}
+.f{display:grid;grid-template-columns:7.5em minmax(0,1fr);gap:8px;align-items:center;margin-top:8px}
+label{font-size:15px}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.btns button{flex:1 1 auto}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+
+</style>
+<section id="controls">
+  <fieldset><legend>Particles</legend>
+    <div class="row"><label for="n-0">acids</label><button data-k="0" data-d="-1" aria-label="one fewer acid">−</button><input id="n-0" type="number" min="0" step="1" value="0"><button data-k="0" data-d="1" aria-label="one more acid">+</button></div>
+    <div class="row"><label for="n-1">bases</label><button data-k="1" data-d="-1" aria-label="one fewer base">−</button><input id="n-1" type="number" min="0" step="1" value="0"><button data-k="1" data-d="1" aria-label="one more base">+</button></div>
+    <div class="row"><label for="n-2">poly</label><button data-k="2" data-d="-1" aria-label="one fewer polyprotic">−</button><input id="n-2" type="number" min="0" step="1" value="0"><button data-k="2" data-d="1" aria-label="one more polyprotic">+</button></div>
+  </fieldset>
+  <fieldset><legend>Constants</legend>
+    <div class="f"><label for="pka">pKa (acid)</label><input id="pka" value="4.76" inputmode="decimal"></div>
+    <div class="f"><label for="pkb">pKb (base)</label><input id="pkb" value="4.75" inputmode="decimal"></div>
+    <div class="f"><label for="pkas">pKas (poly)</label><input id="pkas" value="2.1, 7.2, 12.3"></div>
+  </fieldset>
+  <fieldset><legend>Conditions</legend>
+    <div class="f"><label for="vth">speed</label><input id="vth" value="20" inputmode="decimal"></div>
+    <div class="f"><label for="rad">radius</label><input id="rad" value="0.5" inputmode="decimal"></div>
+    <div class="f"><label for="ct">titrant M</label><input id="ct" value="0.1" inputmode="decimal"></div>
+  </fieldset>
+  <fieldset><legend>Run</legend>
+    <div class="btns"><button id="rec">start pH</button><button id="auto">auto titrate</button><button id="clear">clear</button></div>
+  </fieldset>
+</section>
+<script>
+{
+const ACID = 0, BASE = 1, POLY = 2, WATER = 3;
+
+const S = {
+  Lx: 100, Ly: 100, dt: 0.01, steps: 5, t: 0,
+  vth: 20, R0: 0.5, Pmax: 0.5,
+  pKa: 4.76, pKb: 4.75, pKas: [2.1, 7.2, 12.3],
+  c_w: 55.5, Kw: 1e-14, c1_0: 1e-3, c1: 1e-3, C_t: 0.1,
+  x: [], y: [], vx: [], vy: [], kind: [], q: [],
+  recording: false, t0: 0, ph_t: [], ph_y: [], tit_x: [], tit_y: [], n0: 0,
+  auto: false, t_drop: 0, drop: 1, slope: 0,
+  T_win: 10, tol: 0.05, T_max: 100, auto_steps: 20,
+};
+
+const kc = () => 2 * (S.R0 + S.R0) * Math.sqrt(Math.PI * S.vth * S.vth / (2 * 0.5));
+const n_w = () => S.c_w / S.c1 / (S.Lx * S.Ly);
+const pKa_H3O = () => -Math.log10(S.c_w), pKa_H2O = () => -Math.log10(S.Kw / S.c_w);
+const ladders = () => [[S.pKa], [14 - S.pKb], S.pKas, [pKa_H3O(), pKa_H2O()]];
+const startQ = k => [1, 0, S.pKas.length, 2][k];
+
+function P_hop(pD, pAH) {
+  const K = 10 ** (pAH - pD);
+  return S.Pmax * K / (1 + K);
+}
+
+let spare = null;
+function gauss() {
+  if (spare !== null) { const g = spare; spare = null; return g; }
+  let u = 0; while (u === 0) u = Math.random();
+  const v = Math.random(), m = Math.sqrt(-2 * Math.log(u));
+  spare = m * Math.sin(2 * Math.PI * v);
+  return m * Math.cos(2 * Math.PI * v);
+}
+function poisson(mu) {
+  if (mu <= 0) return 0;
+  if (mu > 30) return Math.max(0, Math.round(mu + Math.sqrt(mu) * gauss()));
+  const L = Math.exp(-mu); let k = 0, p = 1;
+  do { k++; p *= Math.random(); } while (p > L);
+  return k - 1;
+}
+
+function add(k, n, q) {
+  for (let i = 0; i < n; i++) {
+    S.x.push(Math.random() * S.Lx); S.y.push(Math.random() * S.Ly);
+    S.vx.push(S.vth * gauss()); S.vy.push(S.vth * gauss());
+    S.kind.push(k); S.q.push(q);
+  }
+}
+function compact(keep) {
+  for (const a of ['x', 'y', 'vx', 'vy', 'kind', 'q']) S[a] = S[a].filter((_, i) => keep[i]);
+}
+
+function hop(i, j, LAD) {
+  const Li = LAD[S.kind[i]], Lj = LAD[S.kind[j]], qi = S.q[i], qj = S.q[j];
+  if (qi === 0 || qj >= Lj.length) return;
+  if (Math.random() < P_hop(Li[Li.length - qi], Lj[Lj.length - qj - 1])) { S.q[i]--; S.q[j]++; }
+}
+
+let head = new Int32Array(0), next = new Int32Array(0);
+function step() {
+  const N = S.x.length, R = S.R0, dt = S.dt, { x, y, vx, vy } = S, LAD = ladders();
+  for (let i = 0; i < N; i++) {
+    x[i] += vx[i] * dt; y[i] += vy[i] * dt;
+    if (x[i] < R) { x[i] = 2 * R - x[i]; vx[i] = -vx[i]; } else if (x[i] > S.Lx - R) { x[i] = 2 * (S.Lx - R) - x[i]; vx[i] = -vx[i]; }
+    if (y[i] < R) { y[i] = 2 * R - y[i]; vy[i] = -vy[i]; } else if (y[i] > S.Ly - R) { y[i] = 2 * (S.Ly - R) - y[i]; vy[i] = -vy[i]; }
+  }
+  const cs = 2 * R, nx = Math.max(1, Math.ceil(S.Lx / cs)), ny = Math.max(1, Math.ceil(S.Ly / cs));
+  if (head.length < nx * ny) head = new Int32Array(nx * ny);
+  if (next.length < N) next = new Int32Array(Math.max(N, 64) * 2);
+  head.fill(-1, 0, nx * ny);
+  for (let i = 0; i < N; i++) {
+    const cx = Math.min(nx - 1, Math.max(0, Math.floor(x[i] / cs))), cy = Math.min(ny - 1, Math.max(0, Math.floor(y[i] / cs)));
+    const c = cx + nx * cy; next[i] = head[c]; head[c] = i;
+  }
+  const d2max = cs * cs;
+  const collide = (i, j) => {
+    const dx = x[i] - x[j], dy = y[i] - y[j], d2 = dx * dx + dy * dy;
+    if (d2 >= d2max || d2 === 0) return;
+    const d = Math.sqrt(d2), ex = dx / d, ey = dy / d;
+    const u1 = vx[i] * ex + vy[i] * ey, u2 = vx[j] * ex + vy[j] * ey;
+    if (u1 - u2 >= 0) return;
+    const du = u2 - u1;
+    vx[i] += du * ex; vy[i] += du * ey; vx[j] -= du * ex; vy[j] -= du * ey;
+    if (Math.random() < 0.5) hop(i, j, LAD); else hop(j, i, LAD);
+  };
+  for (let cy = 0; cy < ny; cy++) for (let cx = 0; cx < nx; cx++) {
+    for (let i = head[cx + nx * cy]; i !== -1; i = next[i]) {
+      for (let j = next[i]; j !== -1; j = next[j]) collide(i, j);
+      for (const [ox, oy] of [[1, 0], [-1, 1], [0, 1], [1, 1]]) {
+        const ax = cx + ox, ay = cy + oy;
+        if (ax < 0 || ax >= nx || ay >= ny) continue;
+        for (let j = head[ax + nx * ay]; j !== -1; j = next[j]) collide(i, j);
+      }
+    }
+  }
+  waterStep(LAD);
+}
+
+function waterStep(LAD) {
+  const N = S.x.length, lam = kc() * n_w() * S.dt, a = pKa_H3O(), b = pKa_H2O();
+  let nH = 0, nOH = 0;
+  for (let i = 0; i < N; i++) {
+    const k = S.kind[i]; if (k === WATER) continue;
+    const L = LAD[k], n = L.length, qi = S.q[i];
+    const P0 = qi > 0 ? P_hop(L[n - qi], a) : 0;
+    const P1 = qi < n ? P_hop(b, L[n - qi - 1]) : 0;
+    const P = P0 + P1;
+    if (P > 0 && Math.random() < 1 - Math.exp(-lam * 0.5 * P)) {
+      if (Math.random() * P < P0) { S.q[i]--; nH++; } else { S.q[i]++; nOH++; }
+    }
+  }
+  const pairs = poisson(0.5 * kc() * n_w() ** 2 * S.Lx * S.Ly * S.dt * P_hop(b, a));
+  let gone = false;
+  for (let i = 0; i < N; i++) if (S.kind[i] === WATER && S.q[i] === 1) { gone = true; break; }
+  if (gone) compact(S.kind.map((k, i) => !(k === WATER && S.q[i] === 1)));
+  add(WATER, nH + pairs, 2); add(WATER, nOH + pairs, 0);
+}
+
+function pH_now() {
+  const LAD = ladders(), c = LAD.map(L => new Array(L.length + 1).fill(0));
+  for (let i = 0; i < S.kind.length; i++) c[S.kind[i]][S.q[i]]++;
+  c[WATER][1] = S.c_w / S.c1;
+  let top = 0, bot = 0;
+  for (let k = 0; k < 4; k++) {
+    const L = LAD[k], n = L.length;
+    for (let h = 1; h <= n; h++) if (c[k][h] > 0 && c[k][h - 1] > 0) {
+      const w = 1 / (1 / c[k][h] + 1 / c[k][h - 1]);
+      top += w * (L[n - h] + Math.log10(c[k][h - 1] / c[k][h])); bot += w;
+    }
+  }
+  return bot > 0 ? top / bot : NaN;
+}
+
+const count = k => S.kind.reduce((s, kk) => s + (kk === k), 0);
+
+function setCount(k, target) {
+  target = Math.max(0, Math.floor(target) || 0);
+  let seen = 0;
+  const keep = S.kind.map(kk => kk !== k || ++seen <= target);
+  const n = Math.max(target - count(k), 0);
+  if (S.recording && n > 0) S.c1 = 1 / (1 / S.c1 + n / S.C_t);
+  compact(keep); add(k, n, startQ(k));
+}
+function clearAll() { compact(S.kind.map(() => false)); S.c1 = S.c1_0; }
+function setPKas(list) {
+  S.pKas = list;
+  for (let i = 0; i < S.q.length; i++) if (S.kind[i] === POLY) S.q[i] = Math.min(S.q[i], list.length);
+}
+function setVth(v) {
+  if (!(v > 0)) return;
+  const f = v / S.vth; for (let i = 0; i < S.vx.length; i++) { S.vx[i] *= f; S.vy[i] *= f; }
+  S.vth = v;
+}
+
+function toggleRecording() {
+  S.recording = !S.recording;
+  if (S.recording) {
+    S.ph_t = []; S.ph_y = []; S.t0 = S.t; S.tit_x = []; S.tit_y = [];
+    S.n0 = S.kind.length - count(WATER);
+  }
+}
+function toggleAuto() {
+  S.auto = !S.auto;
+  if (S.auto) { if (!S.recording) toggleRecording(); S.t_drop = S.t; S.drop = 1; S.slope = 0; S.steps = S.auto_steps; }
+  else S.steps = 5;
+}
+
+function nanmedian(a) {
+  const b = a.filter(Number.isFinite).sort((p, q) => p - q);
+  if (!b.length) return NaN;
+  const m = b.length >> 1;
+  return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2;
+}
+function autoCheck() {
+  const k = Math.floor(S.T_win / (S.steps * S.dt));
+  if (S.t - S.t_drop < 2 * S.T_win) return;
+  const ys = S.ph_y, nw = nanmedian(ys.slice(-k)), old = nanmedian(ys.slice(-2 * k, -k));
+  if (Math.abs(nw - old) < S.tol || S.t - S.t_drop > S.T_max) {
+    const ty = S.tit_y, l = ty.length - 1;
+    ty[l] = nw;
+    if (l > 0 && Number.isFinite(ty[l] - ty[l - 1])) {
+      const ns = Math.abs(ty[l] - ty[l - 1]) / S.drop;
+      const sp = S.slope > 0 ? Math.max(ns / S.slope, 1) : 1;
+      S.drop = Math.floor(Math.min(Math.max(0.15 / Math.max(ns * sp * sp, 1e-3), 1), 4)); S.slope = ns;
+    }
+    setCount(BASE, count(BASE) + S.drop); S.t_drop = S.t;
+  }
+}
+
+function frame() {
+  for (let s = 0; s < S.steps; s++) { step(); S.t += S.dt; }
+  if (!S.recording) return;
+  const p = pH_now();
+  S.ph_t.push(S.t - S.t0); S.ph_y.push(p);
+  const x = S.kind.length - count(WATER) - S.n0, tx = S.tit_x, ty = S.tit_y;
+  if (!tx.length || x !== tx[tx.length - 1]) { tx.push(x); ty.push(p); }
+  else if (!Number.isNaN(p)) { const l = ty.length - 1; ty[l] = Number.isNaN(ty[l]) ? p : ty[l] + (p - ty[l]) * S.steps * S.dt / 5; }
+  if (S.auto) autoCheck();
+}
+
+
+const $ = id => document.getElementById(id);
+const boxC = $('box'), phC = $('phc'), titC = $('titc');
+
+const probe = document.createElement('span'); probe.hidden = true; document.body.append(probe);
+const tok = v => { probe.style.color = `var(${v})`; return getComputedStyle(probe).color; };
+let C = {};
+const readColours = () => { C = { ink: tok('--ink'), mute: tok('--mute'), line: tok('--line'), box: tok('--box'), acc: tok('--acc') }; };
+readColours();
+new MutationObserver(readColours).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', readColours);
+
+function fit(c) {
+  const dpr = window.devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight;
+  if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
+  const g = c.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return [g, w, h];
+}
+
+const mix = (a, b, f) => `rgb(${a.map((v, i) => Math.round(v + (b[i] - v) * f)).join(',')})`;
+function colourOf(k, q) {
+  if (k === ACID) return q === 1 ? 'red' : 'lightcoral';
+  if (k === BASE) return q === 0 ? 'blue' : 'lightskyblue';
+  if (k === WATER) return q === 2 ? 'purple' : 'green';
+  const n = Math.max(S.pKas.length, 1);
+  return q === 0 ? 'grey' : mix([255, 165, 0], [255, 255, 255], 0.75 * (n - q) / n);
+}
+
+function drawBox() {
+  const [g, w, h] = fit(boxC), sc = w / S.Lx, r = Math.max(S.R0 * sc, 1);
+  g.fillStyle = C.box; g.fillRect(0, 0, w, h);
+  const groups = new Map();
+  for (let i = 0; i < S.x.length; i++) {
+    const c = colourOf(S.kind[i], S.q[i]);
+    if (!groups.has(c)) groups.set(c, []);
+    groups.get(c).push(i);
+  }
+  for (const [c, ids] of groups) {
+    g.fillStyle = c; g.beginPath();
+    for (const i of ids) { const px = S.x[i] * sc, py = h - S.y[i] * sc; g.moveTo(px + r, py); g.arc(px, py, r, 0, 2 * Math.PI); }
+    g.fill();
+  }
+  if (!S.x.length) {
+    g.fillStyle = C.ink; g.textAlign = 'center'; g.font = '700 16px ui-monospace, Menlo, Consolas, monospace';
+    g.fillText('EMPTY. ADD PARTICLES BELOW.', w / 2, h / 2);
+  }
+}
+
+const niceStep = span => { const raw = span / 5, p = 10 ** Math.floor(Math.log10(raw)); return [1, 2, 2.5, 5, 10].map(m => m * p).find(s => s >= raw); };
+function drawChart(c, xs, ys, xmax, xlabel, dots) {
+  const [g, w, h] = fit(c), L = 34, R = 10, T = 6, B = 34, pw = w - L - R, ph = h - T - B;
+  const X = x => L + x / xmax * pw, Y = y => T + ph - y / 14 * ph;
+  g.clearRect(0, 0, w, h);
+  g.font = '13px ui-monospace, Menlo, Consolas, monospace'; g.lineWidth = 1; g.setLineDash([2, 4]);
+  g.strokeStyle = C.line; g.fillStyle = C.mute; g.textAlign = 'right'; g.textBaseline = 'middle';
+  for (let y = 0; y <= 14; y += 2) { g.beginPath(); g.moveTo(L, Y(y)); g.lineTo(L + pw, Y(y)); g.stroke(); g.fillText(y, L - 6, Y(y)); }
+  g.textAlign = 'center'; g.textBaseline = 'top';
+  const st = niceStep(xmax);
+  for (let x = 0; x <= xmax + 1e-9; x += st) { g.beginPath(); g.moveTo(X(x), T); g.lineTo(X(x), T + ph); g.stroke(); g.fillText(+x.toFixed(2), X(x), T + ph + 4); }
+  g.fillText(xlabel, L + pw / 2, T + ph + 18);
+  g.setLineDash([]); g.strokeStyle = C.ink; g.lineWidth = 3; g.strokeRect(L, T, pw, ph);
+  g.save(); g.beginPath(); g.rect(L, T, pw, ph); g.clip();
+  g.strokeStyle = dots ? C.acc : C.ink; g.lineWidth = 2; g.beginPath();
+  let up = true;
+  for (let i = 0; i < xs.length; i++) {
+    if (!Number.isFinite(ys[i])) { up = true; continue; }
+    up ? g.moveTo(X(xs[i]), Y(ys[i])) : g.lineTo(X(xs[i]), Y(ys[i])); up = false;
+  }
+  g.stroke();
+  if (dots) { g.fillStyle = C.acc; for (let i = 0; i < xs.length; i++) if (Number.isFinite(ys[i])) { g.fillRect(X(xs[i]) - 3, Y(ys[i]) - 3, 6, 6); } }
+  g.restore();
+}
+
+let phX = 20, titX = 10;
+const fmtM = v => v === 0 ? '0 M' : `${+v.toPrecision(3)} M`;
+function readouts() {
+  const p = pH_now();
+  $('r-ph').textContent = Number.isFinite(p) ? p.toFixed(2) : '–';
+  $('r-t').textContent = S.t.toFixed(0);
+  $('r-n').textContent = S.x.length;
+  $('r-a').textContent = fmtM(count(ACID) * S.c1);
+  $('r-b').textContent = fmtM(count(BASE) * S.c1);
+  $('r-p').textContent = fmtM(count(POLY) * S.c1);
+  for (const k of [0, 1, 2]) { const el = $('n-' + k); if (document.activeElement !== el) el.value = count(k); }
+}
+function buttons() {
+  $('rec').textContent = S.recording ? 'stop pH' : 'start pH'; $('rec').classList.toggle('on', S.recording);
+  $('auto').textContent = S.auto ? 'stop auto' : 'auto titrate'; $('auto').classList.toggle('on', S.auto);
+}
+
+for (const b of document.querySelectorAll('[data-k]')) b.addEventListener('click', () => {
+  const k = +b.dataset.k; setCount(k, count(k) + +b.dataset.d); readouts();
+});
+for (const k of [0, 1, 2]) $('n-' + k).addEventListener('change', e => { setCount(k, +e.target.value); readouts(); });
+const num = (id, fn) => $(id).addEventListener('change', e => { const v = parseFloat(e.target.value); if (Number.isFinite(v)) fn(v); });
+num('pka', v => { S.pKa = v; });
+num('pkb', v => { S.pKb = v; });
+num('vth', v => setVth(v));
+num('rad', v => { if (v > 0) S.R0 = v; });
+num('ct', v => { if (v > 0) S.C_t = v; });
+$('pkas').addEventListener('change', e => {
+  const list = e.target.value.split(',').map(parseFloat).filter(Number.isFinite);
+  if (list.length) setPKas(list);
+});
+$('rec').addEventListener('click', () => {
+  if (S.auto) toggleAuto();
+  toggleRecording();
+  if (S.recording) { phX = 20; titX = 10; } else if (S.ph_t.length) phX = Math.max(S.ph_t[S.ph_t.length - 1], 1);
+  buttons();
+});
+$('auto').addEventListener('click', () => {
+  const was = S.recording; toggleAuto();
+  if (!was && S.recording) { phX = 20; titX = 10; }
+  buttons();
+});
+$('clear').addEventListener('click', () => { clearAll(); readouts(); });
+
+let tick = 0;
+function loop() {
+  frame();
+  if (S.recording && S.ph_t.length) {
+    while (S.ph_t[S.ph_t.length - 1] > phX) phX *= 2;
+    while (S.tit_x[S.tit_x.length - 1] > titX) titX *= 2;
+  }
+  drawBox();
+  drawChart(phC, S.ph_t, S.ph_y, phX, 'time since start', false);
+  drawChart(titC, S.tit_x, S.tit_y, titX, 'particles added since start', true);
+  if (++tick % 6 === 0) readouts();
+  requestAnimationFrame(loop);
+}
+buttons(); readouts(); requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>
